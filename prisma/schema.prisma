@@ -1,0 +1,135 @@
+// SQLite for local dev. For production Postgres, change provider to "postgresql"
+// and point DATABASE_URL at your database.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Season {
+  id             Int      @id @default(autoincrement())
+  number         Int      @unique
+  name           String
+  slug           String   @unique
+  status         String   @default("draft") // draft | signups_open | active | completed | archived
+  isCurrent      Boolean  @default(false)
+  startDate      String // YYYY-MM-DD (league timezone)
+  endDate        String // YYYY-MM-DD (league timezone)
+  timezone       String   @default("America/New_York")
+  signupFormUrl  String?
+  discordUrl     String?
+  prizesText     String?
+  rulesMarkdown  String   @default("")
+  faqMarkdown    String   @default("")
+  settingsJson   String // JSON, see src/lib/scoring/settings.ts
+  championId     Int?
+  champion       Player?  @relation("SeasonChampion", fields: [championId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  entries    SeasonEntry[]
+  challenges Challenge[]
+}
+
+model Player {
+  id                Int      @id @default(autoincrement())
+  displayName       String
+  slug              String   @unique
+  geoguessrUsername String?
+  geoguessrUserId   String?
+  discordUserId     String?
+  countryCode       String?
+  avatarUrl         String?
+  createdAt         DateTime @default(now())
+
+  entries        SeasonEntry[]
+  roundScores    RoundScore[]
+  participations ChallengeParticipation[]
+  championOf     Season[]                 @relation("SeasonChampion")
+}
+
+model SeasonEntry {
+  id       Int      @id @default(autoincrement())
+  seasonId Int
+  playerId Int
+  joinedAt DateTime @default(now())
+  status   String   @default("active") // active | withdrawn | disqualified
+  season   Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  player   Player   @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([seasonId, playerId])
+}
+
+model Challenge {
+  id           Int      @id @default(autoincrement())
+  seasonId     Int
+  index        Int // 1..N within season
+  title        String
+  mapName      String?
+  url          String? // GeoGuessr challenge link
+  token        String? // GeoGuessr challenge token
+  date         String // YYYY-MM-DD (league timezone)
+  releaseAt    DateTime // UTC
+  deadlineAt   DateTime // UTC
+  isFinale     Boolean  @default(false)
+  finalized    Boolean  @default(false) // locked by admin
+  roundsCount  Int      @default(10)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  season       Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  roundScores    RoundScore[]
+  participations ChallengeParticipation[]
+
+  @@unique([seasonId, index])
+}
+
+model RoundScore {
+  id          Int       @id @default(autoincrement())
+  challengeId Int
+  playerId    Int
+  roundNumber Int
+  score       Int
+  distanceM   Float?
+  timeS       Int?
+  challenge   Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  player      Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, playerId, roundNumber])
+}
+
+model ChallengeParticipation {
+  id          Int       @id @default(autoincrement())
+  challengeId Int
+  playerId    Int
+  dq          Boolean   @default(false)
+  dqReason    String?
+  notes       String?
+  challenge   Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  player      Player    @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([challengeId, playerId])
+}
+
+model AdminUser {
+  id            Int      @id @default(autoincrement())
+  discordUserId String   @unique
+  name          String?
+  role          String   @default("admin") // owner | admin
+  addedBy       String?
+  addedAt       DateTime @default(now())
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actor      String
+  action     String
+  entity     String
+  entityId   String?
+  beforeJson String?
+  afterJson  String?
+  at         DateTime @default(now())
+}
